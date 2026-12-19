@@ -16,6 +16,24 @@ android {
         versionName = "0.31"
     }
 
+    // v0.31：正式版簽章。只在環境變數齊全時啟用（給 GitHub Actions 發佈機器人用）；
+    // 本機或 Android Studio 沒設這些變數時不建 signingConfig，照舊用各自的簽章，不影響建置。
+    val ksFile = System.getenv("KEYSTORE_FILE")
+    val ksPass = System.getenv("KEYSTORE_PASSWORD")
+    val keyAlias0 = System.getenv("KEY_ALIAS")
+    val keyPass = System.getenv("KEY_PASSWORD")
+    val hasReleaseSigning = ksFile != null && ksPass != null && keyAlias0 != null && keyPass != null
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(ksFile!!)
+                storePassword = ksPass
+                keyAlias = keyAlias0
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             // v0.21（Merlin 要求加混淆）：R8 縮減＋混淆，規則見 proguard-rules.pro。
@@ -25,6 +43,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
