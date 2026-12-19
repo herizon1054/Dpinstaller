@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.11（Merlin 要求圓形）：背景透明，前景自己畫一個暗紅圓（72dp 內），不管啟動器用什麼遮罩形狀，看起來都是圓的。
+     主題圖示（Android 13 起）用只有白色方向盤龍的 ic_launcher_monochrome。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@android:color/transparent" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>

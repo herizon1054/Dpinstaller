@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ADB 介面：class 0xFF(255) / subclass 0x42(66) / protocol 0x01。
+         系統會比對裝置本身或任何一個介面，有符合就觸發 USB_DEVICE_ATTACHED。 -->
+    <usb-device class="255" subclass="66" protocol="1" />
+</resources>
