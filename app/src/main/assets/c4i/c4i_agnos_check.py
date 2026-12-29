@@ -8,6 +8,7 @@
   python3 c4i_agnos_check.py slots [目前的槽 _a|_b]           （v0.4，以 root）
   python3 c4i_agnos_check.py rewrites <agnos.py 路徑>          （v0.4）
   python3 c4i_agnos_check.py effective <agnos.py> <manifest> <型號> <代表 /data/openpilot 的目錄> <輸出.json>（v0.5）
+  python3 c4i_agnos_check.py flash <agnos.py> <effective 的輸出.json>   （v0.32，以 comma；會寫另一個槽）
   python3 c4i_agnos_check.py spareinfo <abctl --boot_slot 的結果>   （v0.6，以 root）
 
 check ：只讀 manifest，檢查格式與安全規則，不碰任何分割區。
@@ -538,10 +539,60 @@ def _b64text(s):
     return None
 
 
+# v0.32：dp1.0 @08edf7c 起的 restore_partitions：只有 tici 換 abl/boot；清單讀不到或缺項目就丟 RuntimeError（不刷）。
+# 整個函式的語法樹要和這份一模一樣才認得（註解不算），只有 base64 的清單路徑可以不同。
+_STRICT_TICI = '''
+def restore_partitions(partitions):
+  with open(base64.b64decode("L3N5cy9maXJtd2FyZS9kZXZpY2V0cmVlL2Jhc2UvbW9kZWw=").decode('utf-8')) as f:
+    if 'tici' not in f.read():
+      return partitions
+  partition_name_to_use = {'abl', 'boot'}
+  partitions_to_keep = {}
+  agnos_tici_path = ""
+  try:
+    encoded_path = "@PATH@"
+    agnos_tici_path = base64.b64decode(encoded_path).decode('utf-8')
+    with open(agnos_tici_path, 'r') as f:
+      tici_partitions = json.load(f)
+    partitions_to_keep = { p['name']: p for p in tici_partitions if p.get('name') in partition_name_to_use }
+  except (OSError, ValueError) as e:
+    raise RuntimeError(f"Could not load the comma three partitions from {agnos_tici_path}, not flashing: {e}") from e
+  missing = partition_name_to_use - partitions_to_keep.keys()
+  if missing:
+    raise RuntimeError(f"{agnos_tici_path} has no {sorted(missing)}, not flashing")
+  return [partitions_to_keep.get(p.get('name'), p) for p in partitions]
+'''
+
+
+def _match_strict_tici(src, tree):
+  """v0.32：認得就回傳 info（strict=True），不是這個寫法回傳 None。"""
+  import ast
+  fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "restore_partitions"]
+  if len(fns) != 1:
+    return None
+  fn = fns[0]
+  enc = [n.value.value for n in ast.walk(fn) if isinstance(n, ast.Assign) and len(n.targets) == 1
+         and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "encoded_path"
+         and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)]
+  hidden = _b64text(enc[0]) if len(enc) == 1 else None
+  if not hidden or not (hidden.startswith(OP_ROOT + "/") and hidden.endswith(".json") and ".." not in hidden):
+    return None
+  if ast.dump(fn) != ast.dump(ast.parse(_STRICT_TICI.replace("@PATH@", enc[0])).body[0]):
+    return None
+  for line, _, via in _rewrite_entries(src):
+    if not (fn.lineno <= line <= (fn.end_lineno or fn.lineno)) and not via:
+      return None
+  return {"hidden": hidden, "names": ["abl", "boot"], "skip": ["tizi", "mici"], "strict": True,
+          "func": f"restore_partitions()（第 {fn.lineno}–{fn.end_lineno} 行）"}
+
+
 def match_tici_override(src):
   """認得就回傳 ({hidden, names, skip, func}, None)，否則 (None, 原因)。不執行任何 fork 程式碼。"""
   import ast
   tree = ast.parse(src)
+  strict = _match_strict_tici(src, tree)
+  if strict:
+    return strict, None
   fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "restore_partitions"]
   if len(fns) != 1:
     return None, "找不到（或不只一個）最上層的 restore_partitions()"
@@ -674,15 +725,20 @@ def effective(argv):
     hidden = info["hidden"]
     print(f"PATTERN tici-override {info['func']} names={','.join(info['names'])} skip={','.join(info['skip'])}")
     print(f"HIDDEN {hidden}")
+    if info.get("strict"):
+      print("STRICT 1")
     short = model_short(model)
     local = root.rstrip("/") + hidden[len(OP_ROOT):]
-    if short in info["skip"]:
+    if short in info["skip"] or (info.get("strict") and "tici" not in model):
       note = f"這台是 {short}，fork 不換 abl/boot，照傳給它的 manifest 刷"
     else:
       try:
         with open(local) as f:
           extra = json.load(f)
       except (FileNotFoundError, json.JSONDecodeError) as e:
+        if info.get("strict"):   # 這種寫法讀不到清單就不刷；不能當成「照原本的刷」
+          print(json.dumps({"ok": False, "mode": "effective", "error": f"{local} 不存在或讀不了，fork 規定不能刷（{e}）"}, ensure_ascii=False))
+          return 2
         extra = None
         note = f"{local} 不存在或讀不了（{type(e).__name__}），fork 不會換任何分割區，照傳給它的 manifest 刷"
       except Exception as e:
@@ -693,6 +749,9 @@ def effective(argv):
           print(json.dumps({"ok": False, "mode": "effective", "error": f"{local} 格式不對（fork 自己也會當掉）"}, ensure_ascii=False))
           return 2
         keep = {p["name"]: p for p in extra if p.get("name") in set(info["names"])}
+        if info.get("strict") and set(info["names"]) - keep.keys():
+          print(json.dumps({"ok": False, "mode": "effective", "error": f"{local} 缺少 {sorted(set(info['names']) - keep.keys())}"}, ensure_ascii=False))
+          return 2
         new = [keep.get(p.get("name"), p) for p in m]
         for a, b in zip(m, new):
           if a != b:
@@ -712,6 +771,31 @@ def effective(argv):
   print(f"KIND {kind}")
   print(f"NOTE {note}")
   print(json.dumps({"ok": True, "mode": "effective", "kind": kind, "replaced": replaced, "hidden": hidden, "note": note}, ensure_ascii=False))
+  return 0
+
+
+def flash(argv):
+  """flash <agnos.py> <effective 算出的 manifest>
+  v0.32：用 fork 自己的 agnos.py 刷另一個槽（不切槽）。manifest 已經是這台實際要刷的內容，所以把
+  restore_partitions 換成「原樣回傳」，不再去讀目前的 /data/openpilot：那是舊版，常常沒有 agnos_tici.json，
+  dp1.0 的 agnos.py 在 C3 上會因此直接停止。只給 effective 印出 STRICT 1 的寫法用。"""
+  if len(argv) < 4:
+    print(flash.__doc__)
+    return 2
+  import logging
+  problems, _, _ = check_manifest(load_manifest(argv[3]))
+  if problems:
+    print("PROBLEM " + "；".join(problems))
+    return 1
+  with open(argv[2], encoding="utf-8") as f:
+    info, why = match_tici_override(f.read())
+  if info is None or not info.get("strict"):
+    print("UNKNOWN " + (why or "不是 dp1.0 新版的寫法"))
+    return 5
+  logging.basicConfig(level=logging.INFO)
+  agnos = load_agnos_module(argv[2])
+  agnos.restore_partitions = lambda partitions: partitions
+  agnos.flash_agnos_update(argv[3], agnos.get_target_slot_number(), logging.getLogger("agnos"), standalone=True)
   return 0
 
 
@@ -740,6 +824,8 @@ def main(argv):
     return rewrites(argv)
   if len(argv) >= 2 and argv[1] == "effective":
     return effective(argv)
+  if len(argv) >= 2 and argv[1] == "flash":
+    return flash(argv)
   if len(argv) >= 2 and argv[1] == "spareinfo":
     return spareinfo(argv)
   if len(argv) < 3 or argv[1] not in ("check", "verify"):

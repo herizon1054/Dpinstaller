@@ -404,7 +404,7 @@ open class Http(private val timeoutMs: Int = 15000) {
         c.connectTimeout = timeoutMs
         c.readTimeout = timeoutMs
         c.instanceFollowRedirects = true
-        c.setRequestProperty("User-Agent", "C4Installer/0.31 (git/2)")
+        c.setRequestProperty("User-Agent", "C4Installer/0.32 (git/2)")
         return c
     }
 }

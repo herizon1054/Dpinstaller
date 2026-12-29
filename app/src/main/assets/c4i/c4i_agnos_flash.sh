@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# c4i_agnos_flash.sh v7 — 把「要安裝的 fork」需要的 AGNOS 刷到 C4 的「另一個槽」（不切槽）。
+# c4i_agnos_flash.sh v8 — 把「要安裝的 fork」需要的 AGNOS 刷到 C4 的「另一個槽」（不切槽）。
 #   v4：進階降版（預設拒絕，需 ALLOW_DOWNGRADE、確認文字（按鈕上的字）、devcheck SUPPORTED）
 #   v5（v0.4）：在 c4i.slice 跑、解除每個服務 128M 的上限並在開始前確認；可選擇刷寫期間暫停 openpilot；
 #       降版時拒絕「刷寫時會自己改 manifest」的 agnos.py（dplcc）；失敗訊息改成真的讀 GPT 槽狀態。
@@ -8,6 +8,8 @@
 #       刷寫前再確認「目前的 /data/openpilot」不會讓 fork 的 agnos.py 換成別的內容，不一樣就不寫。
 #       不認得的改寫方式仍然和 v0.4 一樣：降版拒絕。
 #   v7（v0.10）：刷寫期間一律暫停 openpilot（PAUSE_OPENPILOT 預設 1，App 也一律送 1），結束（成功或失敗）一定重新啟動。
+#   v8（v0.32）：認得 dp1.0 新版（只有 tici 換 abl/boot、讀不到清單就停止不刷）。這種寫法改用
+#       「c4i_agnos_check.py flash」照算好的 $EFF 刷，不讀目前的 /data/openpilot（舊版沒有 agnos_tici.json 時 C3 會刷不了）。
 # 設計文件 v0.2 第 15 節。由手機 App 推送到 /data/c4i/，用 c4i_launch.sh 執行：
 #   /data/c4i/c4i_launch.sh c4i-agnos 1536M -p Nice=10 -- /bin/bash /data/c4i/c4i_agnos_flash.sh /data/c4i/agnos.env
 # agnos.env 定義：
@@ -68,12 +70,13 @@ EFF=$C4I/agnos.effective.json
 rm -f "$EFF"
 ov=$(python3 -I "$CHECK" effective "$AGNOS_PY" "$MANIFEST" "$MODEL" "$STAGE" "$EFF" 2>&1); ovc=$?
 echo "$ov" >> "$LOG"
-KIND=UNKNOWN; PATTERN=0
+KIND=UNKNOWN; PATTERN=0; STRICT=0
 case $ovc in
   0) [ -f "$EFF" ] || fail "算不出實際會刷的 manifest（見 agnos.log）"
      chmod 644 "$EFF"; FLASH_MANIFEST=$EFF
      KIND=$(printf '%s\n' "$ov" | sed -n 's/^KIND //p' | head -1)
      printf '%s\n' "$ov" | grep -q '^PATTERN ' && PATTERN=1
+     printf '%s\n' "$ov" | grep -qx 'STRICT 1' && STRICT=1
      log "實際會刷的 manifest：$KIND（$(printf '%s\n' "$ov" | sed -n 's/^NOTE //p' | head -1)）" ;;
   5) FLASH_MANIFEST=$MANIFEST ;;
   *) fail "無法判斷這個 fork 實際會刷的內容（見 agnos.log），沒有寫任何分割區" ;;
@@ -98,7 +101,11 @@ fi
 
 # 2c. v0.5：fork 的 agnos.py 刷寫時讀的是「目前的」/data/openpilot 裡那份隱藏清單（不是暫存裡的）。
 #     用同樣的規則對「目前的 /data/openpilot」再算一次：結果必須和上面那份完全一樣，否則刷進去的會是別的內容。
-if [ "$PATTERN" = 1 ]; then
+FLASH_CMD=(python3 "$AGNOS_PY" "$FLASH_MANIFEST")
+if [ "$STRICT" = 1 ]; then
+  FLASH_CMD=(python3 "$CHECK" flash "$AGNOS_PY" "$FLASH_MANIFEST")
+  log "照算好的實際 manifest 刷，不受目前的 /data/openpilot 影響"
+elif [ "$PATTERN" = 1 ]; then
   # v0.6：這一次的輸入已經是上面算好的實際 manifest，所以 log 裡的 KIND PLAIN（找不到檔案）代表「不會再換」，是正常結果
   echo "[$(date -u +%FT%TZ)] 複查：用目前的 /data/openpilot 再算一次（輸入是上面那份實際 manifest；下面的 KIND PLAIN 代表不會再被換掉，屬正常）" >> "$LOG"
   python3 -I "$CHECK" effective "$AGNOS_PY" "$EFF" "$MODEL" "$C4I_DATA/openpilot" "$EFF.live" >> "$LOG" 2>&1 \
@@ -142,7 +149,7 @@ avail=$(c4i_mem_avail_mb)
 # 4. 刷到另一個槽（agnos.py 不帶參數 = 只刷不切）；已刷好的分割區會自動跳過，所以可以重跑
 for try in 1 2 3; do
   state AGNOS_FLASH "try=$try"
-  if as_user_in "$STAGE" python3 "$AGNOS_PY" "$FLASH_MANIFEST" >> "$LOG" 2>&1; then break; fi
+  if as_user_in "$STAGE" "${FLASH_CMD[@]}" >> "$LOG" 2>&1; then break; fi
   if [ "$try" = 3 ]; then
     sl=$(read_slots)
     fail "刷寫失敗 3 次，目前的槽 $CUR_SLOT 沒動。槽狀態：${sl:-讀不到}"

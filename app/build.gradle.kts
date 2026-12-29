@@ -12,8 +12,8 @@ android {
         // 26：用到 java.util.Base64（Android 8.0 以上）
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "0.31"
+        versionCode = 32
+        versionName = "0.32"
     }
 
     // v0.31：正式版簽章。只在環境變數齊全時啟用（給 GitHub Actions 發佈機器人用）；

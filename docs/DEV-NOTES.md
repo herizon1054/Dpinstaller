@@ -1,3 +1,14 @@
+# DP安裝器 v0.32
+
+- **C3 裝 dp1.0 新版（agnos.py 只讓 tici 換 abl/boot、讀不到 agnos_tici.json 就停止）時 AGNOS 刷不了**：
+  v0.31 認不得這個寫法，C3 會「刷寫失敗 3 次」或「刷完驗證不通過」；C3X / C4 升級正常，但降版會被擋（BLOCKED）。
+  現在認得，並改用 `c4i_agnos_check.py flash` 照算好的實際 manifest 刷，不讀目前的 /data/openpilot。舊寫法的流程沒變。
+- **英文介面的「降版」「清除舊系統槽」一定失敗**：送到裝置的確認文字被翻成英文，腳本只認中文。現在固定送中文。
+
+改的檔案：c4i_agnos_check.py、c4i_agnos_flash.sh、InstallJob.kt、test_effective.py、版本號 0.32。
+測試：265 項 × 2、test_effective 27 項通過；還沒在實機測過。
+
+
 # OpenPilot安裝器 v0.27（tw.c4tools.installer）
 
 ## v0.27 改了什麼

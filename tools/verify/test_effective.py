@@ -115,6 +115,25 @@ for name, src in mutations.items():
   rc, kind, _, out = run(w(f"m{abs(hash(name))}.py", src), mp, "comma mici", td)
   ok(rc == 5 and "UNKNOWN " in out, f"寫法改掉一點（{name}）→ 不認得（結束碼 5）")
 
+# v0.32：dp1.0 @08edf7c 起的寫法：只有 tici 換；讀不到清單或缺項目就不刷（結束碼 2），不能當成 PLAIN
+_ns = {"__name__": "c4i_check"}
+exec(compile(open(CHECK, encoding="utf-8").read(), CHECK, "exec"), _ns)
+STRICT = "import json, base64\ndef flash_agnos_update(p, s, c, standalone=False):\n  update = json.load(open(p))\n  update = restore_partitions(update)\n  return update\n" \
+  + _ns["_STRICT_TICI"].replace("@PATH@", base64.b64encode(HIDDEN.encode()).decode())
+sp2 = w("strict.py", STRICT)
+for model, want, k in (("comma tici", "0183496", "OVERRIDE"), ("comma tizi", "0123456", "PLAIN"), ("comma mici", "0123456", "PLAIN")):
+  rc, kind, res, out = run(sp2, mp, model, os.path.join(td, "r2"))
+  ok(rc == 0 and kind == k and "STRICT 1" in out and [p["hash_raw"][0] for p in res] == list(want), f"dp1.0 新寫法：{model} → {k}")
+rc, kind, _, _ = run(sp2, mp, "comma tici", os.path.join(td, "nope"))
+ok(rc == 2, "dp1.0 新寫法：tici 沒有清單 → 停止")
+w("r3" + HIDDEN[len("/data/openpilot"):], [entry("abl", "8")])
+rc, kind, _, _ = run(sp2, mp, "comma tici", os.path.join(td, "r3"))
+ok(rc == 2, "dp1.0 新寫法：tici 清單缺 boot → 停止")
+for name, src in {"機型字串改掉": STRICT.replace("'tici' not in", "'tizi' not in"), "不丟例外": STRICT.replace("    raise RuntimeError(f\"{agnos", "    print(f\"{agnos"),
+                  "名單多了 system": STRICT.replace("{'abl', 'boot'}", "{'abl', 'boot', 'system'}")}.items():
+  rc, _, _, _ = run(w("sm.py", src), mp, "comma tici", os.path.join(td, "r2"))
+  ok(src != STRICT and rc == 5, f"dp1.0 新寫法改掉一點（{name}）→ 不認得")
+
 if len(sys.argv) >= 5:
   differential(sys.argv[2], sys.argv[3], sys.argv[4], "真的 dplcc agnos.py")
 

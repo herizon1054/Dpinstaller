@@ -61,7 +61,7 @@ class MainActivity : Activity() {
         const val POLL_MS = 2000L
         /** v0.12：按下切換後按鈕停用的時間。 */
         const val SWITCH_GUARD_MS = 15000L
-        const val APP_VERSION = "0.31"
+        const val APP_VERSION = "0.32"
         /** v0.21：作者 herizon1054（Merlin 提供）。 */
         const val AUTHOR = "herizon1054"
         const val COPYRIGHT = "© 2026 herizon1054"

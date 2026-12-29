@@ -153,7 +153,7 @@ class InstallJob(private val s: C4Session) {
         val env = "MODE=${if (consent.force) "force" else "auto"}\n" +
             "USE_PROXY=${if (p.useProxy) 1 else 0}\nPROXY_PORT=${p.proxyPort}\n" +
             "PAUSE_OPENPILOT=1\nNEED_MEM_MB=$NEED_MEM_MB\n" +
-            (if (ack != null) "ALLOW_DOWNGRADE=1\nCONFIRM_TEXT=${C4Session.q(ack.typed)}\n" else "")
+            (if (ack != null) "ALLOW_DOWNGRADE=1\nCONFIRM_TEXT=${C4Session.q("降版 ${ack.targetVersion}")}\n" else "")
         s.push("$c/agnos.env", env.toByteArray())
         val r = s.sh(
             "case \"$(systemctl is-active c4i-agnos 2>/dev/null)\" in active|activating) exit 9;; esac; " +
@@ -303,7 +303,7 @@ class InstallJob(private val s: C4Session) {
 
     /** 只能用 [SlotClearConsent] 呼叫（使用者在警告畫面按「清除 _x」之後）。 */
     fun startSlotClear(consent: SlotClearConsent): Boolean {
-        val env = "SPARE=${consent.info.spare}\nCONFIRM_TEXT=${C4Session.q(consent.typed)}\n" +
+        val env = "SPARE=${consent.info.spare}\nCONFIRM_TEXT=${C4Session.q("清除 ${consent.info.spare}")}\n" +
             "SEEN_CUR_VER=${C4Session.q(consent.info.currentVersion)}\nWIPE_BOOT=${if (consent.wipeBoot) 1 else 0}\n"
         val act = activeUnits("c4i-install", "c4i-switch", "c4i-agnos", "c4i-restore", "c4i-devcheck", "c4i-slotclear")
         if ("c4i-slotclear" in act) return false   // v0.12：同一個清除已經在跑（按了兩次）
